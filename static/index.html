@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Skill Discovery — S-Expression Viewer</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --border: #30363d;
+    --text: #c9d1d9;
+    --text-dim: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --red: #f85149;
+    --orange: #d29922;
+    --purple: #bc8cff;
+    --tag-bg: #1f2937;
+    --font: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  header h1 { font-size: 16px; font-weight: 600; }
+  header .status { color: var(--green); font-size: 12px; }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    height: calc(100vh - 53px);
+  }
+
+  .panel {
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .panel-body {
+    flex: 1;
+    overflow: auto;
+    padding: 12px 16px;
+  }
+
+  /* S-expression tree rendering */
+  .sexpr-node {
+    margin-left: 16px;
+    border-left: 1px solid var(--border);
+    padding-left: 8px;
+  }
+
+  .sexpr-node.root { margin-left: 0; border-left: none; padding-left: 0; }
+
+  .sexpr-tag {
+    color: var(--accent);
+    cursor: pointer;
+    user-select: none;
+    display: inline-block;
+    padding: 1px 0;
+  }
+
+  .sexpr-tag:hover { text-decoration: underline; }
+
+  .sexpr-tag::before {
+    content: '▼ ';
+    font-size: 10px;
+    color: var(--text-dim);
+  }
+
+  .sexpr-node.collapsed > .sexpr-children { display: none; }
+  .sexpr-node.collapsed > .sexpr-tag::before { content: '▶ '; }
+
+  .sexpr-atom { color: var(--text); }
+  .sexpr-atom.string { color: var(--green); }
+  .sexpr-atom.number { color: var(--orange); }
+  .sexpr-atom.boolean { color: var(--purple); }
+  .sexpr-atom.symbol { color: var(--text-dim); }
+
+  .sexpr-children { margin-top: 2px; }
+
+  /* Disagreement highlights */
+  .agree { border-left-color: var(--green) !important; }
+  .disagree { border-left-color: var(--red) !important; }
+  .outlier { border-left-color: var(--orange) !important; }
+
+  /* Input area */
+  .input-area {
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    padding: 12px 16px;
+  }
+
+  textarea {
+    width: 100%;
+    min-height: 100px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px;
+    font-family: var(--font);
+    font-size: 13px;
+    resize: vertical;
+  }
+
+  textarea:focus { outline: none; border-color: var(--accent); }
+
+  .btn-row { margin-top: 8px; display: flex; gap: 8px; }
+
+  button {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 6px 12px;
+    font-family: var(--font);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  button:hover { opacity: 0.9; }
+  button.secondary { background: var(--border); color: var(--text); }
+
+  /* Gate status indicators */
+  .gate-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 11px;
+    margin: 2px 4px;
+  }
+
+  .gate-indicator.met { background: rgba(63,185,80,0.15); color: var(--green); }
+  .gate-indicator.waiting { background: rgba(210,153,34,0.15); color: var(--orange); }
+
+  .gate-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .gate-dot.met { background: var(--green); }
+  .gate-dot.waiting { background: var(--orange); }
+
+  /* Comparison layout */
+  .comparison {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .comparison-col {
+    background: var(--bg);
+    border-radius: 4px;
+    padding: 8px;
+    border: 1px solid var(--border);
+  }
+
+  .comparison-col h3 {
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tab {
+    padding: 6px 16px;
+    font-size: 12px;
+    cursor: pointer;
+    color: var(--text-dim);
+    border-bottom: 2px solid transparent;
+    background: none;
+    border-radius: 0;
+  }
+
+  .tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Skill Discovery — Multi-Agent S-Expression Viewer</h1>
+  <span class="status" id="status">● Connecting...</span>
+</header>
+
+<div class="layout">
+  <!-- Left panel: input + tree view -->
+  <div class="panel">
+    <div class="panel-header">
+      <span>S-Expression Input</span>
+      <span id="gate-bar"></span>
+    </div>
+    <div class="panel-body" id="input-panel">
+      <textarea id="sexpr-input" placeholder="Paste an S-expression here...">(prompt-envelope
+  (id "plan-001")
+  (agent opus-planner)
+  (phase planning)
+  (thinking true)
+  (plan false)
+  (context
+    (task-type sas-macro-generation)
+    (domain lineageq)
+    (constraints
+      (max-skills 12)
+      (must-include (skill error-handling))
+      (domain-knowledge (sas mainframe cobol))))
+  (instruction
+    (analyze-task-type
+      (identify-required-skills)
+      (rank-by-criticality)))
+  (output-spec
+    (skill-plan
+      (skills)
+      (interactions)
+      (execution-strategy))))</textarea>
+      <div class="btn-row">
+        <button onclick="renderInput()">Parse & Render</button>
+        <button class="secondary" onclick="sendToAgent('plan')">Send to /agent/plan</button>
+        <button class="secondary" onclick="sendToAgent('experiment')">Send to /agent/experiment</button>
+        <button class="secondary" onclick="sendToAgent('critique')">Send to /agent/critique</button>
+        <button class="secondary" onclick="fetchGates()">Refresh Gates</button>
+      </div>
+    </div>
+    <div class="panel-body" id="tree-view" style="border-top: 1px solid var(--border);">
+      <div id="rendered-tree"></div>
+    </div>
+  </div>
+
+  <!-- Right panel: agent response + comparison -->
+  <div class="panel">
+    <div class="panel-header">
+      <div class="tabs">
+        <div class="tab active" onclick="showTab('response')">Response</div>
+        <div class="tab" onclick="showTab('comparison')">Comparison</div>
+        <div class="tab" onclick="showTab('policy')">Policy</div>
+        <div class="tab" onclick="showTab('disagreements')">Disagreements</div>
+      </div>
+    </div>
+    <div class="panel-body" id="tab-response">
+      <div id="response-tree"><span style="color: var(--text-dim);">Send a prompt to see the response here.</span></div>
+    </div>
+    <div class="panel-body" id="tab-comparison" style="display:none;">
+      <div class="comparison" id="comparison-view">
+        <div class="comparison-col">
+          <h3>Opus Plan</h3>
+          <div id="comp-opus"></div>
+        </div>
+        <div class="comparison-col">
+          <h3>Haiku Results</h3>
+          <div id="comp-haiku"></div>
+        </div>
+        <div class="comparison-col">
+          <h3>Sonnet Critique</h3>
+          <div id="comp-sonnet"></div>
+        </div>
+        <div class="comparison-col">
+          <h3>ML Output</h3>
+          <div id="comp-ml"></div>
+        </div>
+      </div>
+    </div>
+    <div class="panel-body" id="tab-policy" style="display:none;">
+      <div id="policy-view"><span style="color: var(--text-dim);">No policy computed yet.</span></div>
+    </div>
+    <div class="panel-body" id="tab-disagreements" style="display:none;">
+      <div id="disagreements-view"><span style="color: var(--text-dim);">No disagreements yet.</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---- Minimal S-expression parser (browser-side) ----
+
+function tokenize(text) {
+  const tokens = [];
+  let i = 0;
+  while (i < text.length) {
+    if (/\s/.test(text[i])) { i++; continue; }
+    if (text[i] === '(') { tokens.push({ type: 'OPEN' }); i++; continue; }
+    if (text[i] === ')') { tokens.push({ type: 'CLOSE' }); i++; continue; }
+    if (text[i] === '"') {
+      let s = '"';
+      i++;
+      while (i < text.length && text[i] !== '"') {
+        if (text[i] === '\\') { s += text[i++]; }
+        s += text[i++];
+      }
+      s += '"';
+      i++;
+      tokens.push({ type: 'STRING', value: s });
+      continue;
+    }
+    // number
+    const numMatch = text.slice(i).match(/^-?(\d+\.?\d*|\.\d+)/);
+    if (numMatch && !/[a-zA-Z\-]/.test(text[i + numMatch[0].length] || '')) {
+      tokens.push({ type: 'NUMBER', value: numMatch[0] });
+      i += numMatch[0].length;
+      continue;
+    }
+    // bool
+    if (text.slice(i, i+4) === 'true' && !/[a-zA-Z\-]/.test(text[i+4] || '')) {
+      tokens.push({ type: 'BOOL', value: 'true' }); i += 4; continue;
+    }
+    if (text.slice(i, i+5) === 'false' && !/[a-zA-Z\-]/.test(text[i+5] || '')) {
+      tokens.push({ type: 'BOOL', value: 'false' }); i += 5; continue;
+    }
+    // symbol
+    const symMatch = text.slice(i).match(/^[a-zA-Z_][a-zA-Z0-9_\-*+.\/?!]*/);
+    if (symMatch) {
+      tokens.push({ type: 'SYMBOL', value: symMatch[0] });
+      i += symMatch[0].length;
+      continue;
+    }
+    i++; // skip unknown
+  }
+  return tokens;
+}
+
+function parseSexpr(text) {
+  const tokens = tokenize(text);
+  let pos = 0;
+
+  function parseExpr() {
+    if (pos >= tokens.length) return null;
+    const t = tokens[pos];
+    if (t.type === 'OPEN') {
+      pos++; // skip (
+      const tag = tokens[pos]?.value || '?';
+      pos++; // skip tag
+      const children = [];
+      while (pos < tokens.length && tokens[pos].type !== 'CLOSE') {
+        children.push(parseExpr());
+      }
+      pos++; // skip )
+      return { type: 'node', tag, children };
+    }
+    pos++;
+    return { type: 'atom', kind: t.type.toLowerCase(), value: t.value };
+  }
+
+  return parseExpr();
+}
+
+// ---- Render S-expression tree as collapsible HTML ----
+
+function renderTree(node, isRoot) {
+  if (!node) return '<span style="color:var(--red)">parse error</span>';
+
+  if (node.type === 'atom') {
+    return `<span class="sexpr-atom ${node.kind}">${escHtml(node.value)}</span>`;
+  }
+
+  const cls = isRoot ? 'sexpr-node root' : 'sexpr-node';
+  let html = `<div class="${cls}">`;
+  html += `<span class="sexpr-tag" onclick="this.parentElement.classList.toggle('collapsed')">${escHtml(node.tag)}</span>`;
+
+  // Inline atoms directly after tag if they're simple
+  const inlineAtoms = node.children.filter(c => c.type === 'atom');
+  const subNodes = node.children.filter(c => c.type === 'node');
+
+  if (inlineAtoms.length > 0 && subNodes.length === 0) {
+    html += ' ' + inlineAtoms.map(a => renderTree(a)).join(' ');
+  } else {
+    html += '<div class="sexpr-children">';
+    for (const child of node.children) {
+      html += renderTree(child, false);
+    }
+    html += '</div>';
+  }
+
+  html += '</div>';
+  return html;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ---- UI actions ----
+
+function renderInput() {
+  const text = document.getElementById('sexpr-input').value;
+  const tree = parseSexpr(text);
+  document.getElementById('rendered-tree').innerHTML = renderTree(tree, true);
+}
+
+async function sendToAgent(agentType) {
+  const text = document.getElementById('sexpr-input').value;
+  try {
+    const resp = await fetch(`/agent/${agentType}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-sexpr' },
+      body: text,
+    });
+    const body = await resp.text();
+    const tree = parseSexpr(body);
+    document.getElementById('response-tree').innerHTML = renderTree(tree, true);
+
+    // Also store for comparison
+    if (agentType === 'plan') document.getElementById('comp-opus').innerHTML = renderTree(tree, true);
+    if (agentType === 'experiment') document.getElementById('comp-haiku').innerHTML = renderTree(tree, true);
+    if (agentType === 'critique') document.getElementById('comp-sonnet').innerHTML = renderTree(tree, true);
+  } catch (e) {
+    document.getElementById('response-tree').innerHTML = `<span style="color:var(--red)">Error: ${escHtml(e.message)}</span>`;
+  }
+}
+
+async function fetchGates() {
+  try {
+    const resp = await fetch('/gates');
+    const body = await resp.text();
+    const tree = parseSexpr(body);
+    document.getElementById('response-tree').innerHTML = renderTree(tree, true);
+    updateGateBar(tree);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function updateGateBar(tree) {
+  if (!tree || tree.type !== 'node') return;
+  let html = '';
+  for (const child of tree.children) {
+    if (child.type !== 'node') continue;
+    const nameNode = child.children.find(c => c.type === 'node' && c.tag === 'name');
+    const metNode = child.children.find(c => c.type === 'node' && c.tag === 'met');
+    const name = nameNode?.children[0]?.value || '?';
+    const met = metNode?.children[0]?.value === 'true';
+    const cls = met ? 'met' : 'waiting';
+    html += `<span class="gate-indicator ${cls}"><span class="gate-dot ${cls}"></span>${name}</span>`;
+  }
+  document.getElementById('gate-bar').innerHTML = html;
+}
+
+async function fetchPolicy() {
+  try {
+    const resp = await fetch('/policy/current');
+    const body = await resp.text();
+    const tree = parseSexpr(body);
+    document.getElementById('policy-view').innerHTML = renderTree(tree, true);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function fetchDisagreements() {
+  try {
+    const resp = await fetch('/disagreements');
+    const body = await resp.text();
+    const tree = parseSexpr(body);
+
+    // Apply coloring based on disagreement type
+    let html = renderTree(tree, true);
+    document.getElementById('disagreements-view').innerHTML = html;
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function showTab(tab) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  ['response', 'comparison', 'policy', 'disagreements'].forEach(t => {
+    document.getElementById('tab-' + t).style.display = t === tab ? '' : 'none';
+  });
+  event.target.classList.add('active');
+
+  if (tab === 'policy') fetchPolicy();
+  if (tab === 'disagreements') fetchDisagreements();
+}
+
+// Initial render
+document.getElementById('status').textContent = '● Connected';
+document.getElementById('status').style.color = 'var(--green)';
+renderInput();
+</script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+"""Convergence gate logic."""
